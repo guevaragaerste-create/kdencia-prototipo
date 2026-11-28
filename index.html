@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>K-dencia — Prototipo</title>
+<style>
+  :root{
+    --bg:#0f1115; --card:#171a21; --accent:#5ee6a0; --accent2:#3fa7ff;
+    --text:#f2f4f7; --muted:#9aa3b2; --danger:#ff5d5d; --warn:#ffb648;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  #app{display:flex;flex-direction:column;height:100vh;max-width:480px;margin:0 auto;}
+  header{padding:14px 16px 8px;flex-shrink:0;}
+  header h1{font-size:18px;margin:0 0 2px;font-weight:700;letter-spacing:.2px;}
+  header .sub{font-size:12px;color:var(--muted);}
+  #map{flex:1;min-height:160px;background:#161a20;position:relative;overflow:hidden;}
+  #map canvas{width:100%;height:100%;display:block;}
+  #mapHint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:var(--muted);font-size:12px;text-align:center;padding:0 24px;pointer-events:none;}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#262a33;flex-shrink:0;}
+  .stat{background:var(--card);padding:12px 14px;}
+  .stat .label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;}
+  .stat .value{font-size:24px;font-weight:700;margin-top:2px;}
+  .stat .value small{font-size:13px;font-weight:500;color:var(--muted);}
+  .controls{padding:14px 16px 18px;flex-shrink:0;display:flex;flex-direction:column;gap:10px;}
+  .row{display:flex;gap:10px;align-items:center;}
+  button{border:none;border-radius:14px;padding:16px;font-size:16px;font-weight:700;
+    cursor:pointer;flex:1;transition:transform .08s ease;}
+  button:active{transform:scale(0.97);}
+  #btnStart{background:var(--accent);color:#06130c;}
+  #btnStop{background:var(--danger);color:#280000;display:none;}
+  #btnPause{background:#2a2f3a;color:var(--text);display:none;}
+  .toggle{display:flex;align-items:center;justify-content:space-between;
+    background:var(--card);padding:10px 14px;border-radius:12px;font-size:13px;color:var(--muted);}
+  .toggle input{transform:scale(1.2);}
+  #status{font-size:12px;color:var(--muted);text-align:center;min-height:16px;}
+  #summary{display:none;position:fixed;inset:0;background:rgba(10,12,16,.96);
+    z-index:50;padding:24px 20px;overflow-y:auto;}
+  #summary h2{margin-top:0;font-size:20px;}
+  .srow{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #262a33;font-size:14px;}
+  .srow .v{font-weight:700;}
+  #summary button{margin-top:18px;background:var(--accent2);color:#071325;}
+  .note{background:#1c2230;border:1px solid #2a3245;border-radius:10px;padding:10px 12px;
+    font-size:12px;color:var(--muted);line-height:1.5;}
+  .pill{display:inline-block;background:#1c2230;border-radius:999px;padding:2px 8px;font-size:11px;color:var(--accent2);margin-left:6px;}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>K-dencia <span class="pill">prototipo</span></h1>
+    <div class="sub">Grabación de recorrido en vivo con el GPS del celular</div>
+  </header>
+
+  <div id="map"><canvas id="trackCanvas"></canvas><div id="mapHint">Tocá "Iniciar recorrido" para empezar a dibujar tu ruta en vivo (esquema, no mapa real)</div></div>
+
+  <div class="stats">
+    <div class="stat"><div class="label">Distancia</div><div class="value" id="distVal">0.00<small> km</small></div></div>
+    <div class="stat"><div class="label">Tiempo</div><div class="value" id="timeVal">00:00</div></div>
+    <div class="stat"><div class="label">Velocidad</div><div class="value" id="speedVal">0.0<small> km/h</small></div></div>
+    <div class="stat"><div class="label">Promedio</div><div class="value" id="avgVal">0.0<small> km/h</small></div></div>
+  </div>
+
+  <div class="controls">
+    <div class="toggle">
+      <span>Modo ahorro de batería (menos lecturas GPS/seg)</span>
+      <input type="checkbox" id="saverToggle">
+    </div>
+    <div class="row">
+      <button id="btnStart">Iniciar recorrido</button>
+      <button id="btnPause">Pausar</button>
+      <button id="btnStop">Finalizar</button>
+    </div>
+    <div id="status"></div>
+    <div class="note">Dejá el celular en el soporte del manubrio. Para comparar precisión, corré Cyclotrack en simultáneo en esta misma salida — al final anotá sus números y los de acá para contrastar.</div>
+  </div>
+</div>
+
+<div id="summary">
+  <h2>Resumen del recorrido</h2>
+  <div class="srow"><span>Distancia total</span><span class="v" id="sumDist">—</span></div>
+  <div class="srow"><span>Duración</span><span class="v" id="sumTime">—</span></div>
+  <div class="srow"><span>Velocidad promedio</span><span class="v" id="sumAvg">—</span></div>
+  <div class="srow"><span>Velocidad máxima</span><span class="v" id="sumMax">—</span></div>
+  <div class="srow"><span>Puntos GPS registrados</span><span class="v" id="sumPoints">—</span></div>
+  <button id="btnClose">Volver</button>
+</div>
+
+<script>
+(function(){
+  var watchId = null, startTime = null, elapsedBeforePause = 0, pauseStart = null;
+  var points = []; // {lat, lng, t, speed}
+  var totalDist = 0; // km
+  var maxSpeed = 0; // km/h
+  var running = false, paused = false;
+  var timerInterval = null;
+  var canvas, ctx;
+
+  function initMap(){
+    canvas = document.getElementById('trackCanvas');
+    ctx = canvas.getContext('2d');
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+  }
+
+  function resizeCanvas(){
+    var rect = canvas.parentElement.getBoundingClientRect();
+    canvas.width = rect.width; canvas.height = rect.height;
+    drawTrack();
+  }
+
+  function drawTrack(){
+    if (!ctx) return;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    if (points.length < 1) return;
+    var hint = document.getElementById('mapHint');
+    if (hint) hint.style.display = points.length>1 ? 'none' : 'flex';
+    var lats = points.map(function(p){return p.lat;});
+    var lngs = points.map(function(p){return p.lng;});
+    var minLat=Math.min.apply(null,lats), maxLat=Math.max.apply(null,lats);
+    var minLng=Math.min.apply(null,lngs), maxLng=Math.max.apply(null,lngs);
+    var pad = 24;
+    var w = canvas.width - pad*2, h = canvas.height - pad*2;
+    var spanLat = Math.max(maxLat-minLat, 0.0005);
+    var spanLng = Math.max(maxLng-minLng, 0.0005);
+    // preserve aspect roughly (lng compressed by cos(lat))
+    var cosLat = Math.cos((minLat+maxLat)/2 * Math.PI/180);
+    function toXY(p){
+      var x = pad + ((p.lng-minLng)/spanLng) * w;
+      var y = pad + (1-((p.lat-minLat)/spanLat)) * h;
+      return [x,y];
+    }
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#5ee6a0';
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath();
+    points.forEach(function(p,i){
+      var xy = toXY(p);
+      if (i===0) ctx.moveTo(xy[0], xy[1]); else ctx.lineTo(xy[0], xy[1]);
+    });
+    ctx.stroke();
+    // start marker
+    var startXY = toXY(points[0]);
+    ctx.fillStyle = '#9aa3b2';
+    ctx.beginPath(); ctx.arc(startXY[0], startXY[1], 5, 0, 7); ctx.fill();
+    // current position marker
+    var curXY = toXY(points[points.length-1]);
+    ctx.fillStyle = '#3fa7ff';
+    ctx.beginPath(); ctx.arc(curXY[0], curXY[1], 7, 0, 7); ctx.fill();
+  }
+
+  function haversine(a, b){
+    var R = 6371; // km
+    var dLat = (b.lat-a.lat) * Math.PI/180;
+    var dLng = (b.lng-a.lng) * Math.PI/180;
+    var lat1 = a.lat * Math.PI/180, lat2 = b.lat * Math.PI/180;
+    var h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLng/2)**2;
+    return 2*R*Math.asin(Math.sqrt(h));
+  }
+
+  function fmtTime(ms){
+    var s = Math.floor(ms/1000);
+    var h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60;
+    if (h>0) return (h+'').padStart(2,'0')+':'+(m+'').padStart(2,'0')+':'+(sec+'').padStart(2,'0');
+    return (m+'').padStart(2,'0')+':'+(sec+'').padStart(2,'0');
+  }
+
+  function onPosition(pos){
+    var c = pos.coords;
+    var p = {lat:c.latitude, lng:c.longitude, t:Date.now(), speed: (c.speed!=null && c.speed>=0) ? c.speed*3.6 : null};
+    if (points.length > 0){
+      var prev = points[points.length-1];
+      var d = haversine(prev, p);
+      // filter GPS jitter: ignore jumps that imply >70km/h unless phone says so
+      var dt = (p.t - prev.t)/1000;
+      var impliedSpeed = dt>0 ? (d/dt)*3600 : 0;
+      if (impliedSpeed < 70) {
+        totalDist += d;
+      }
+    }
+    points.push(p);
+    var speedKmh = p.speed != null ? p.speed : 0;
+    if (speedKmh > maxSpeed) maxSpeed = speedKmh;
+
+    drawTrack();
+
+    document.getElementById('distVal').innerHTML = totalDist.toFixed(2)+'<small> km</small>';
+    document.getElementById('speedVal').innerHTML = speedKmh.toFixed(1)+'<small> km/h</small>';
+    var elapsedH = (elapsedMs())/3600000;
+    var avg = elapsedH>0 ? (totalDist/elapsedH) : 0;
+    document.getElementById('avgVal').innerHTML = avg.toFixed(1)+'<small> km/h</small>';
+    document.getElementById('status').textContent = 'GPS activo · '+points.length+' puntos';
+  }
+
+  function onPosError(err){
+    document.getElementById('status').textContent = 'Error GPS: '+err.message+' — revisá permisos de ubicación.';
+  }
+
+  function elapsedMs(){
+    if (!startTime) return 0;
+    var now = paused ? pauseStart : Date.now();
+    return elapsedBeforePause + (now - startTime);
+  }
+
+  function tick(){
+    document.getElementById('timeVal').textContent = fmtTime(elapsedMs());
+  }
+
+  function startWatch(){
+    var opts = document.getElementById('saverToggle').checked
+      ? {enableHighAccuracy:false, maximumAge:4000, timeout:15000}
+      : {enableHighAccuracy:true, maximumAge:1000, timeout:10000};
+    watchId = navigator.geolocation.watchPosition(onPosition, onPosError, opts);
+  }
+
+  function stopWatch(){
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+
+  document.getElementById('btnStart').onclick = function(){
+    if (!navigator.geolocation){
+      document.getElementById('status').textContent = 'Este navegador no soporta geolocalización.';
+      return;
+    }
+    running = true; paused = false;
+    startTime = Date.now(); elapsedBeforePause = 0;
+    points = []; totalDist = 0; maxSpeed = 0;
+    drawTrack();
+    document.getElementById('btnStart').style.display = 'none';
+    document.getElementById('btnPause').style.display = 'block';
+    document.getElementById('btnStop').style.display = 'block';
+    document.getElementById('status').textContent = 'Buscando señal GPS…';
+    startWatch();
+    timerInterval = setInterval(tick, 1000);
+  };
+
+  document.getElementById('btnPause').onclick = function(){
+    if (!paused){
+      paused = true; pauseStart = Date.now();
+      stopWatch();
+      document.getElementById('btnPause').textContent = 'Reanudar';
+      document.getElementById('status').textContent = 'Pausado';
+    } else {
+      paused = false;
+      elapsedBeforePause += (Date.now() - pauseStart);
+      startTime = Date.now() - (elapsedBeforePause - elapsedBeforePause); // keep base
+      startTime = Date.now(); // reset base, elapsedBeforePause already holds prior time
+      startWatch();
+      document.getElementById('btnPause').textContent = 'Pausar';
+      document.getElementById('status').textContent = 'GPS activo';
+    }
+  };
+
+  document.getElementById('btnStop').onclick = function(){
+    running = false;
+    stopWatch();
+    clearInterval(timerInterval);
+    var totalMs = elapsedMs();
+    var h = totalMs/3600000;
+    var avg = h>0 ? totalDist/h : 0;
+    document.getElementById('sumDist').textContent = totalDist.toFixed(2)+' km';
+    document.getElementById('sumTime').textContent = fmtTime(totalMs);
+    document.getElementById('sumAvg').textContent = avg.toFixed(1)+' km/h';
+    document.getElementById('sumMax').textContent = maxSpeed.toFixed(1)+' km/h';
+    document.getElementById('sumPoints').textContent = points.length;
+    document.getElementById('summary').style.display = 'block';
+
+    try{
+      var sessions = JSON.parse(localStorage.getItem('kdencia_sessions')||'[]');
+      sessions.push({date:new Date().toISOString(), dist:totalDist, time:totalMs, avg:avg, max:maxSpeed, points:points.length});
+      localStorage.setItem('kdencia_sessions', JSON.stringify(sessions));
+    } catch(e){}
+
+    document.getElementById('btnStart').style.display = 'block';
+    document.getElementById('btnPause').style.display = 'none';
+    document.getElementById('btnStop').style.display = 'none';
+    document.getElementById('btnPause').textContent = 'Pausar';
+    document.getElementById('status').textContent = '';
+  };
+
+  document.getElementById('btnClose').onclick = function(){
+    document.getElementById('summary').style.display = 'none';
+  };
+
+  initMap();
+})();
+</script>
+</body>
+</html>
