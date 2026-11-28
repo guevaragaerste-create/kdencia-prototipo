@@ -75,7 +75,7 @@
       <button id="btnStop">Finalizar</button>
     </div>
     <div id="status"></div>
-    <div class="note">Dejá el celular en el soporte del manubrio. Para comparar precisión, corré Cyclotrack en simultáneo en esta misma salida — al final anotá sus números y los de acá para contrastar.</div>
+    <div class="note">Dejá el celular en el soporte del manubrio, <strong>con esta pantalla visible todo el recorrido</strong> (no cambies de app). Esta versión mantiene la pantalla prendida sola (wake lock) para que no se bloquee y corte el GPS. Para comparar precisión, corré Cyclotrack en simultáneo en esta misma salida.</div>
   </div>
 </div>
 
@@ -91,6 +91,24 @@
 
 <script>
 (function(){
+  var wakeLock = null;
+  async function acquireWakeLock(){
+    try{
+      if ('wakeLock' in navigator){
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', function(){ wakeLock = null; });
+      }
+    } catch(e){ /* not critical, tracking still works without it */ }
+  }
+  function releaseWakeLock(){
+    if (wakeLock){ wakeLock.release().catch(function(){}); wakeLock = null; }
+  }
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState === 'visible' && running && !paused){
+      acquireWakeLock();
+    }
+  });
+
   var watchId = null, startTime = null, elapsedBeforePause = 0, pauseStart = null;
   var points = []; // {lat, lng, t, speed}
   var totalDist = 0; // km
@@ -235,6 +253,7 @@
     document.getElementById('btnStop').style.display = 'block';
     document.getElementById('status').textContent = 'Buscando señal GPS…';
     startWatch();
+    acquireWakeLock();
     timerInterval = setInterval(tick, 1000);
   };
 
@@ -244,12 +263,13 @@
       stopWatch();
       document.getElementById('btnPause').textContent = 'Reanudar';
       document.getElementById('status').textContent = 'Pausado';
+      releaseWakeLock();
     } else {
       paused = false;
       elapsedBeforePause += (Date.now() - pauseStart);
-      startTime = Date.now() - (elapsedBeforePause - elapsedBeforePause); // keep base
       startTime = Date.now(); // reset base, elapsedBeforePause already holds prior time
       startWatch();
+      acquireWakeLock();
       document.getElementById('btnPause').textContent = 'Pausar';
       document.getElementById('status').textContent = 'GPS activo';
     }
@@ -258,6 +278,7 @@
   document.getElementById('btnStop').onclick = function(){
     running = false;
     stopWatch();
+    releaseWakeLock();
     clearInterval(timerInterval);
     var totalMs = elapsedMs();
     var h = totalMs/3600000;
